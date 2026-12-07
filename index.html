@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Debate Timer">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Debate Timer</title>
+<style>
+/* Layout idea: one screen, no scrolling. Header, one large clock panel, controls, running-order strip with time left to right. */
+:root{--bg:#f3f6f5;--panel:#ffffff;--ink:#17201f;--muted:#55625f;--line:#c9d6d3;--accent:#0b5c54;--prop:#1b4fa8;--opp:#a8480c;--warn-bg:#f6c544;--warn-ink:#2a1f00;--over-bg:#b3261e;--over-ink:#ffffff;--font:'Atkinson Hyperlegible',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1716;--panel:#18231f;--ink:#eef4f2;--muted:#a3b3af;--line:#31423e;--accent:#7fd1c4;--prop:#8fb4f5;--opp:#f2a36a;--warn-bg:#f6c544;--warn-ink:#2a1f00;--over-bg:#d6453c;--over-ink:#ffffff}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1716;--panel:#18231f;--ink:#eef4f2;--muted:#a3b3af;--line:#31423e;--accent:#7fd1c4;--prop:#8fb4f5;--opp:#f2a36a;--warn-bg:#f6c544;--warn-ink:#2a1f00;--over-bg:#d6453c;--over-ink:#ffffff}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);display:flex;flex-direction:column;gap:10px;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+button,select{font-family:inherit;color:inherit}
+button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.head label{font-weight:700;font-size:15px;color:var(--muted)}
+.head select{flex:1;min-width:220px;font-size:17px;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--panel)}
+.clock{display:flex;gap:14px;align-items:baseline;font-variant-numeric:tabular-nums}
+.clock b{font-size:22px}
+.drift{font-size:15px;font-weight:700;padding:5px 12px;border-radius:999px;border:2px solid var(--line);background:var(--panel)}
+</style>
+<header class="head">
+  <label for="motion">Motion</label>
+  <select id="motion">
+    <option value="0">Practice run (no motion)</option>
+    <option value="1">People are fundamentally selfish · Group 1 v Group 2</option>
+    <option value="2">Social media has made us easier to persuade · Group 3 v Group 4</option>
+    <option value="3">Violent media makes children more aggressive · Group 5 v Group 6</option>
+    <option value="4">Conformity does more good than harm · Group 7 v Group 8</option>
+  </select>
+  <div class="clock" aria-live="off">
+    <span>Debate clock <b id="total">0:00</b> of 40:00</span>
+    <span class="drift" id="drift">On time</span>
+  </div>
+</header>
+
+<style>
+.stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;background:var(--panel);border:2px solid var(--line);border-radius:18px;padding:14px 18px}
+.side{font-size:clamp(16px,2.4vw,24px);font-weight:700;letter-spacing:.06em;padding:6px 18px;border-radius:999px;border:3px solid currentColor}
+.side.prop{color:var(--prop)}.side.opp{color:var(--opp)}.side.both,.side.chair{color:var(--accent)}
+.name{font-size:clamp(24px,4.6vw,48px);font-weight:700;margin:4px 0 0 0;line-height:1.1;text-wrap:balance}
+.time{font-size:min(26vw,36vh);font-weight:700;line-height:.95;font-variant-numeric:tabular-nums;margin:0}
+.status{font-size:clamp(18px,3vw,30px);font-weight:700;margin:0;min-height:1.3em}
+.say{font-size:clamp(15px,1.9vw,20px);color:var(--muted);margin:6px 0 0 0;max-width:60ch;text-wrap:balance}
+.nextup{font-size:clamp(14px,1.7vw,18px);color:var(--muted);margin:0}
+.stage.warn{background:var(--warn-bg);border-color:var(--warn-bg);color:var(--warn-ink)}
+.stage.over{background:var(--over-bg);border-color:var(--over-bg);color:var(--over-ink)}
+.stage.warn .side,.stage.warn .say,.stage.warn .nextup,.stage.over .side,.stage.over .say,.stage.over .nextup{color:inherit}
+</style>
+<main class="stage" id="stage">
+  <div class="side chair" id="side">CHAIR</div>
+  <h1 class="name" id="name">Chair introduces the motion</h1>
+  <p class="time" id="time" role="timer">2:00</p>
+  <p class="status" id="status" aria-live="polite">Ready</p>
+  <p class="say" id="say"></p>
+  <p class="nextup" id="nextup"></p>
+</main>
+
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.ctl button{font-size:18px;font-weight:700;padding:14px 18px;min-height:56px;border-radius:12px;border:2px solid var(--line);background:var(--panel);cursor:pointer}
+.ctl .go{flex:2;min-width:180px;background:var(--accent);border-color:var(--accent);color:var(--bg);font-size:22px}
+.ctl .nav{flex:1;min-width:110px}
+.ctl .tog[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.ctl .tog{font-size:15px;font-weight:400}
+</style>
+<nav class="ctl" aria-label="Timer controls">
+  <button class="nav" id="prev" type="button">Previous</button>
+  <button class="go" id="go" type="button">Start</button>
+  <button class="nav" id="next" type="button">Next stage</button>
+  <button class="nav" id="restart" type="button">Restart stage</button>
+  <button class="tog" id="snd" type="button" aria-pressed="false">Sound signals: off</button>
+  <button class="tog" id="auto" type="button" aria-pressed="false">Auto-advance: off</button>
+  <button class="tog" id="reset" type="button">New debate</button>
+</nav>
+
+<style>
+.strip{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+.strip button{min-width:58px;padding:6px 4px 7px;border:2px solid var(--line);border-top-width:6px;border-radius:8px;background:var(--panel);font-size:13px;line-height:1.2;cursor:pointer;text-align:center}
+.strip button b{display:block;font-size:14px}
+.strip .prop{border-top-color:var(--prop)}.strip .opp{border-top-color:var(--opp)}.strip .both,.strip .chair{border-top-color:var(--accent)}
+.strip .done{opacity:.5}
+.strip .cur{border-color:var(--ink);background:var(--ink);color:var(--bg);opacity:1}
+</style>
+<nav class="strip" id="strip" aria-label="Running order. Tap a stage to jump to it."></nav>
+
+<script>
+(function(){
+  var M=[null,[1,2],[3,4],[5,6],[7,8]];
+  function sp(side,n){return {name:'Opening · Speaker '+n,short:(side==='prop'?'P':'O')+n,side:side,dur:120,warn:30,
+    say:n===1?'Opens the case in 30 seconds, then Argument 1. Hand signal at one minute thirty.':'Argument '+n+'. Hand signal at one minute thirty.'};}
+  var S=[
+    {name:'Chair introduces the motion',short:'Intro',side:'chair',dur:120,warn:30,say:'Read the motion. Name the two groups and their sides. Say the order once. Tell them every speaker gets a one-minute signal.'},
+    sp('prop',1),sp('prop',2),sp('prop',3),sp('opp',1),sp('opp',2),sp('opp',3),
+    {name:'Huddle 1',short:'Huddle 1',side:'both',dur:180,warn:60,say:'“Three minutes. Huddle leads, you have the room.” Groups decide which claims to answer and who answers.'},
+    {name:'Rebuttal',short:'P rebut',side:'prop',dur:180,warn:60,say:'Rebuttal speaker answers specific claims the other side made. Hand signal at two minutes.'},
+    {name:'Rebuttal',short:'O rebut',side:'opp',dur:180,warn:60,say:'Rebuttal speaker answers specific claims the other side made. Hand signal at two minutes.'},
+    {name:'Questions from the floor',short:'Floor',side:'both',dur:360,warn:60,say:'Markers first, then audience. Alternate sides. The huddle lead names who answers. Cut off at time.'},
+    {name:'Huddle 2',short:'Huddle 2',side:'both',dur:120,warn:30,say:'“Two minutes.” Huddle lead and closer agree what the closing must say.'},
+    {name:'Closing',short:'P close',side:'prop',dur:180,warn:60,say:'Closer restates the case in the light of the exchange. Hand signal at two minutes.'},
+    {name:'Closing',short:'O close',side:'opp',dur:180,warn:60,say:'Closer restates the case in the light of the exchange. Hand signal at two minutes.'},
+    {name:'Chair closes',short:'Close',side:'chair',dur:180,warn:30,say:'Thank both groups. Collect the huddle sheets. Remind everyone: five minutes of notes now for the reflection. Changeover.'}
+  ];
+  var $=function(id){return document.getElementById(id);};
+  var idx=0,running=false,acc=0,t0=0,used=S.map(function(){return null;}),warned=false,ended=false,sound=false,auto=false,actx=null,lock=null,finished=false;
+
+  function elapsed(){return acc+(running?Date.now()-t0:0);}
+  function fmt(sec){sec=Math.max(0,Math.floor(sec));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
+  function sideText(side){
+    var g=M[+$('motion').value];
+    if(side==='prop')return 'PROPOSITION'+(g?' · GROUP '+g[0]:'');
+    if(side==='opp')return 'OPPOSITION'+(g?' · GROUP '+g[1]:'');
+    return side==='both'?'BOTH GROUPS':'CHAIR';
+  }
+  function beep(n){
+    if(!sound||!actx)return;
+    try{for(var k=0;k<n;k++){var o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime+k*0.4;
+      o.frequency.value=880;o.connect(g);g.connect(actx.destination);
+      g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.4,t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+0.28);
+      o.start(t);o.stop(t+0.3);}}catch(e){}
+  }
+  function wake(){try{if(navigator.wakeLock&&running){navigator.wakeLock.request('screen').then(function(l){lock=l;}).catch(function(){});}}catch(e){}}
+
+  function buildStrip(){
+    var h='';S.forEach(function(s,i){h+='<button type="button" data-i="'+i+'" class="'+s.side+'" style="flex:'+s.dur+' 1 0"><b>'+s.short+'</b>'+fmt(s.dur)+'</button>';});
+    $('strip').innerHTML=h;
+  }
+  function paintStatic(){
+    var s=S[idx];
+    $('side').className='side '+s.side;$('side').textContent=sideText(s.side);
+    $('name').textContent=s.name;$('say').textContent=s.say;
+    var n=S[idx+1];
+    $('nextup').textContent=n?'Next: '+sideText(n.side).split(' · ')[0].toLowerCase().replace(/^./,function(c){return c.toUpperCase();})+', '+n.name.toLowerCase()+' ('+fmt(n.dur)+')':'Last stage. Then changeover.';
+    Array.prototype.forEach.call($('strip').children,function(b,i){b.classList.toggle('cur',i===idx);b.classList.toggle('done',i<idx);if(i===idx&&b.scrollIntoView)b.scrollIntoView({block:'nearest',inline:'nearest'});});
+  }
+  function paint(){
+    var s=S[idx],e=elapsed(),rem=s.dur*1000-e;
+    if(running&&!warned&&rem<=s.warn*1000&&rem>0){warned=true;beep(1);}
+    if(running&&!ended&&rem<=0){ended=true;beep(3);if(auto&&idx<S.length-1){go(idx+1,true);return;}if(auto){pause();finished=true;}}
+    var st=rem<=0?'over':rem<=s.warn*1000?'warn':'run';
+    $('stage').className='stage'+(st==='run'?'':' '+st);
+    $('time').textContent=rem>0?fmt(Math.ceil(rem/1000)):'+'+fmt(-rem/1000);
+    var msg;
+    if(st==='over')msg=(idx===S.length-1)?'Time. Debate finished.':'Time. Move on.';
+    else if(st==='warn')msg=(s.warn===30?'30 seconds left':'One minute left')+(running?'':' · paused');
+    else msg=running?'Running':(e===0?'Ready':'Paused');
+    $('status').textContent=msg;
+    $('go').textContent=running?'Pause':(e===0?'Start':'Resume');
+    var before=0,planned=0;
+    for(var i=0;i<idx;i++){before+=(used[i]==null?S[i].dur*1000:used[i]);planned+=S[i].dur*1000;}
+    $('total').textContent=fmt((before+e)/1000);
+    var drift=(before-planned+Math.max(0,e-s.dur*1000))/1000,d=$('drift');
+    d.textContent=Math.abs(drift)<5?'On time':fmt(Math.abs(drift))+(drift>0?' behind':' ahead');
+  }
+  function go(i,keep){
+    if(i<0||i>=S.length)return;
+    if(i>idx){used[idx]=elapsed();}
+    for(var j=Math.min(i,idx+1);j<S.length;j++){if(j>=i)used[j]=null;}
+    idx=i;acc=0;t0=Date.now();warned=false;ended=false;running=!!keep;finished=false;
+    paintStatic();paint();
+  }
+  function start(){
+    if(!actx){try{actx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}
+    if(actx&&actx.state==='suspended'){try{actx.resume();}catch(e){}}
+    t0=Date.now();running=true;wake();paint();
+  }
+  function pause(){acc=elapsed();running=false;try{if(lock){lock.release();lock=null;}}catch(e){}paint();}
+
+  $('go').addEventListener('click',function(){running?pause():start();});
+  $('next').addEventListener('click',function(){go(idx+1,running);});
+  $('prev').addEventListener('click',function(){go(idx-1,false);});
+  $('restart').addEventListener('click',function(){go(idx,false);});
+  $('reset').addEventListener('click',function(){running=false;used=S.map(function(){return null;});idx=0;go(0,false);});
+  $('snd').addEventListener('click',function(){sound=!sound;this.setAttribute('aria-pressed',sound);this.textContent='Sound signals: '+(sound?'on':'off');
+    if(sound){if(!actx){try{actx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}if(actx&&actx.state==='suspended'){try{actx.resume();}catch(e){}}beep(1);}});
+  $('auto').addEventListener('click',function(){auto=!auto;this.setAttribute('aria-pressed',auto);this.textContent='Auto-advance: '+(auto?'on':'off');});
+  $('motion').addEventListener('change',paintStatic);
+  $('strip').addEventListener('click',function(ev){var b=ev.target.closest('button');if(b)go(+b.dataset.i,false);});
+  document.addEventListener('keydown',function(ev){
+    if(ev.target.tagName==='SELECT'||ev.target.tagName==='BUTTON')return;
+    if(ev.key===' '){ev.preventDefault();running?pause():start();}
+    else if(ev.key==='ArrowRight'){go(idx+1,running);}
+    else if(ev.key==='ArrowLeft'){go(idx-1,false);}
+  });
+  document.addEventListener('visibilitychange',function(){if(!document.hidden){wake();paint();}});
+
+  buildStrip();paintStatic();paint();
+  setInterval(paint,200);
+})();
+</script>
+</body>
+</html>
